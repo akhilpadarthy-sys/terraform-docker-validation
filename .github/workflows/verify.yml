@@ -1,0 +1,46 @@
+name: Verify Terraform and Docker
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - name: Check tools and Terraform configuration
+        run: |
+          terraform version
+          docker version
+          docker ps
+          terraform init -no-color
+          terraform fmt -check -diff
+          terraform validate -no-color
+          terraform plan -no-color
+      - name: Deploy both containers
+        id: deploy
+        run: terraform apply -auto-approve -no-color
+      - name: Verify Docker networking and the mounted page
+        run: |
+          docker ps --filter network=iac-validation
+          docker network inspect iac-validation
+          docker exec test-client wget -qO- http://web
+          sh test.sh
+          echo "Smoke test exit code: $?"
+      - name: Verify that the second plan reports no changes
+        run: terraform plan -detailed-exitcode -no-color
+      - name: Destroy the lab
+        if: ${{ always() && steps.deploy.outcome != 'skipped' && steps.deploy.outcome != '' }}
+        run: terraform destroy -auto-approve -no-color
