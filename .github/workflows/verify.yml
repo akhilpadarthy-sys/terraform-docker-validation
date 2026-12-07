@@ -1,8 +1,8 @@
-name: Verify Terraform and Docker
+name: Build, deploy, and test
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/ci-cd-pipeline]
   workflow_dispatch:
 
 permissions:
@@ -20,6 +20,14 @@ jobs:
         with:
           terraform_version: 1.12.2
           terraform_wrapper: false
+      - name: Build the custom Nginx image
+        run: |
+          tag="cicd-web:$GITHUB_SHA"
+          printf '%s\n' "$GITHUB_SHA" > revision.txt
+          docker build -t "$tag" .
+          image_id="$(docker image inspect --format '{{.Id}}' "$tag")"
+          echo "Built $tag ($image_id)"
+          echo "TF_VAR_web_image=$image_id" >> "$GITHUB_ENV"
       - name: Check tools and Terraform configuration
         run: |
           terraform version
@@ -32,13 +40,21 @@ jobs:
       - name: Deploy both containers
         id: deploy
         run: terraform apply -auto-approve -no-color
-      - name: Verify Docker networking and the mounted page
+      - name: Verify both containers and the served commit
         run: |
           docker ps --filter network=iac-validation
-          docker network inspect iac-validation
-          docker exec test-client wget -qO- http://web
-          sh test.sh
-          echo "Smoke test exit code: $?"
+          for container in web test-client; do
+            test "$(docker inspect --format '{{.State.Running}}' "$container")" = true
+          done
+          test "$(docker inspect --format '{{.Image}}' web)" = "$TF_VAR_web_image"
+          for attempt in {1..10}; do
+            if sh test.sh; then break; fi
+            if [ "$attempt" -eq 10 ]; then exit 1; fi
+            sleep 1
+          done
+          revision="$(docker exec test-client wget -T 5 -qO- http://web/revision.txt)"
+          test "$revision" = "$GITHUB_SHA"
+          echo "PASS: HTTP served the deployed commit $revision"
       - name: Verify that the second plan reports no changes
         run: terraform plan -detailed-exitcode -no-color
       - name: Destroy the lab
