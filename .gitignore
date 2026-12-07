@@ -14,3 +14,4 @@ terraform.rc
 *.key
 credentials*
 crash*.log
+revision.txt

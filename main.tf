@@ -11,8 +11,9 @@ resource "docker_network" "lab" {
   name = "iac-validation"
 }
 
-resource "docker_image" "nginx" {
-  name = "nginx:1.28-alpine"
+variable "web_image" {
+  description = "ID of the locally built web image."
+  type        = string
 }
 
 resource "docker_image" "alpine" {
@@ -21,17 +22,10 @@ resource "docker_image" "alpine" {
 
 resource "docker_container" "web" {
   name  = "web"
-  image = docker_image.nginx.image_id
+  image = var.web_image
 
   networks_advanced {
     name = docker_network.lab.name
-  }
-
-  mounts {
-    type      = "bind"
-    source    = abspath("${path.module}/index.html")
-    target    = "/usr/share/nginx/html/index.html"
-    read_only = true
   }
 }
 
